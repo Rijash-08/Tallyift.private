@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tallyfit — Resume vs job analyser</title>
+<meta name="claude:search" content="A resume analyser dashboard that compares a resume with a job description in the browser. Upload a PDF, DOCX or text resume, paste a job description, and see match, ATS readability, skill gaps and rewrite suggestions. Colourful purple, blue, pink and cyan glass interface with a landing page, sign up, login and personal dashboard, sidebar navigation and multi-job ranking. Similar to an ATS resume checker or Jobscan-style keyword matcher.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-app-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-auth-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<style>
+:root{--bg:#150c33;--sf:rgba(34,22,78,.6);--sf2:rgba(255,255,255,.08);--bd:rgba(255,255,255,.14);--tx:#f4f1ff;--mu:#bdb4e0;--b:#3b82f6;--p:#8b5cf6;--k:#ec4899;--c:#06b6d4;--g:#22c55e;--a:#f97316;--r:#ef4444;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root[data-theme="light"]{--bg:#f6f1ff;--sf:rgba(255,255,255,.72);--sf2:rgba(110,70,220,.08);--bd:rgba(110,70,220,.2);--tx:#1d1238;--mu:#5c5280;color-scheme:light}
+*{box-sizing:inherit}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.6 Inter,system-ui,sans-serif}
+.app{display:grid;grid-template-columns:232px 1fr;min-height:100vh;transition:grid-template-columns .25s}
+body.mini .app{grid-template-columns:68px 1fr}
+nav{background:var(--sf);border-right:1px solid var(--bd);padding:16px 10px;position:sticky;top:0;height:100vh;overflow:auto}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.15rem;padding:4px 8px 18px}
+nav a{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:9px;color:var(--mu);text-decoration:none;font-weight:500;white-space:nowrap}
+nav a:hover{background:var(--sf2);color:var(--tx)}nav a.on{background:linear-gradient(90deg,rgba(79,124,255,.22),rgba(155,107,255,.12));color:var(--tx)}
+nav svg,.ic{width:19px;height:19px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+body.mini nav span{display:none}
+main{padding:22px clamp(14px,3vw,36px) 60px;min-width:0}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:22px}.top h1{font-size:1.35rem;margin:0;flex:1}
+h2{font-size:1.05rem;margin:0 0 12px}h3{font-size:.95rem;margin:0 0 8px}
+button,.btn{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--bd);background:var(--sf2);color:var(--tx);border-radius:9px;padding:8px 14px;display:inline-flex;align-items:center;gap:7px}
+button:hover{border-color:var(--b)}button.pri{background:linear-gradient(135deg,var(--b),var(--p));border:0;color:#fff;padding:12px 26px}
+:focus-visible{outline:2px solid var(--b);outline-offset:2px}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:18px;margin-bottom:16px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+input,textarea{width:100%;font:inherit;color:var(--tx);background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:10px}
+textarea{min-height:220px;resize:vertical}.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.row input{flex:1;min-width:130px}
+.drop{border:1.5px dashed var(--bd);border-radius:11px;padding:16px;text-align:center;color:var(--mu);cursor:pointer;margin-bottom:10px}
+.drop.on{border-color:var(--b);background:rgba(79,124,255,.08)}
+.meta{font-size:.82rem;color:var(--mu)}.fileinfo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.hero{padding:36px 28px;background:radial-gradient(circle at 85% 20%,rgba(155,107,255,.25),transparent 55%),var(--sf)}
+.hero h2{font-size:clamp(1.6rem,4vw,2.5rem);line-height:1.15;max-width:18ch;margin-bottom:12px}.hero p{max-width:56ch;color:var(--mu)}
+.score{text-align:center}.score svg{width:110px;height:110px;transform:rotate(-90deg)}.score b{display:block;font-size:1.5rem;margin-top:-74px;height:74px}
+.score circle.v{transition:stroke-dashoffset 1s ease}
+.bar{height:8px;background:var(--sf2);border-radius:6px;overflow:hidden;margin:4px 0 12px}.bar i{display:block;height:100%;transition:width .8s}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border-radius:99px;padding:3px 11px;font-size:.84rem;cursor:pointer;border:1px solid;background:transparent;color:var(--tx);font-weight:500}
+.cg{border-color:var(--g);background:rgba(34,197,94,.12)}.ca{border-color:var(--a);background:rgba(245,165,36,.12)}.cr{border-color:var(--r);background:rgba(239,75,92,.12)}
+.it{padding:9px 0;border-bottom:1px solid var(--bd)}.it:last-child{border:0}
+.tag{display:inline-block;font-size:.72rem;font-weight:700;border-radius:99px;padding:1px 8px;margin-right:8px;color:#fff}
+.pass{background:var(--g)}.warn{background:var(--a)}.fail{background:var(--r)}.man{background:var(--mu)}
+.note{border-left:3px solid var(--a);background:rgba(245,165,36,.08);padding:10px 13px;border-radius:8px;font-size:.87rem;margin-bottom:14px}
+.view{white-space:pre-wrap;max-height:420px;overflow:auto;font-size:.85rem;background:var(--sf2);border-radius:9px;padding:12px}
+mark{color:inherit;border-radius:3px;padding:0 2px}mark.hg{background:rgba(34,197,94,.35)}mark.hr{background:rgba(239,75,92,.35)}mark.hs{background:var(--a);color:#000}
+table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{padding:8px;text-align:left;border-bottom:1px solid var(--bd)}
+.wide{overflow-x:auto}.empty{text-align:center;padding:40px 16px;color:var(--mu)}
+.v{display:none}.v.on{display:block}
+#toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--b);color:#fff;padding:10px 18px;border-radius:9px;opacity:0;transition:.3s;pointer-events:none;z-index:9}
+#toast.on{opacity:1}
+.spin{width:16px;height:16px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:s .7s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+[data-tip]{position:relative}[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:120%;left:0;background:var(--tx);color:var(--bg);font-size:.75rem;padding:5px 8px;border-radius:6px;width:220px;z-index:5;font-weight:500}
+#mtog{display:none}
+h1,h2,h3,.logo{font-family:Poppins,Inter,sans-serif}
+body::before{content:"";position:fixed;inset:-20%;z-index:-1;background:radial-gradient(38% 38% at 18% 20%,#8b5cf6b0,transparent),radial-gradient(34% 34% at 82% 25%,#ec4899a0,transparent),radial-gradient(40% 40% at 65% 85%,#06b6d4a0,transparent),radial-gradient(30% 30% at 10% 80%,#3b82f6a0,transparent);filter:blur(40px);animation:drift 22s ease-in-out infinite alternate}
+:root[data-theme="light"] body::before{opacity:.45}
+@keyframes drift{to{transform:translate(4%,-3%) rotate(8deg) scale(1.08)}}
+.card,nav{backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}.card{border-radius:18px;box-shadow:0 12px 32px rgba(20,8,60,.22)}
+button.pri{background:linear-gradient(120deg,#8b5cf6,#3b82f6,#06b6d4,#ec4899);background-size:250% 100%;transition:background-position .5s,transform .2s,box-shadow .2s}button.pri:hover{background-position:100% 0;transform:translateY(-2px);box-shadow:0 10px 24px rgba(139,92,246,.45)}
+.v.on{animation:fi .45s ease}@keyframes fi{from{opacity:0;transform:translateY(10px)}}
+.gt{background:linear-gradient(90deg,#c4b5fd,#60a5fa,#22d3ee,#f472b6);-webkit-background-clip:text;background-clip:text;color:transparent}:root[data-theme="light"] .gt{background-image:linear-gradient(90deg,#7c3aed,#2563eb,#0891b2,#db2777)}
+body.pub nav,body.pub .top{display:none}body.pub .app{grid-template-columns:1fr}nav .logo{cursor:pointer}
+.pnav{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:24px}.lnk{background:none;border:0;color:var(--mu);padding:6px 8px;font-weight:600}.lnk:hover{color:var(--tx)}
+.hgrid{display:grid;grid-template-columns:1.15fr 1fr;gap:28px;align-items:center;margin:10px 0 48px}.hgrid h1{font-size:clamp(2rem,5vw,3.3rem);line-height:1.1;margin:0 0 14px}
+.ill{position:relative;height:170px;margin-bottom:14px}.ill i{position:absolute;width:118px;height:148px;border-radius:14px;background:rgba(255,255,255,.2);box-shadow:0 22px 40px rgba(0,0,0,.25);transform:rotate(-8deg);left:18%;top:8px;animation:fl 6s ease-in-out infinite}.ill i:nth-child(2){left:40%;transform:rotate(7deg);background:linear-gradient(160deg,rgba(255,255,255,.45),rgba(236,72,153,.35));animation-delay:-2s}.ill i:nth-child(3){left:30%;top:50px;width:84px;height:84px;border-radius:50%;background:conic-gradient(#22c55e 0 72%,#f97316 0 85%,#ef4444 0);animation-delay:-4s}
+@keyframes fl{50%{translate:0 -14px}}.pv .bar i{width:var(--w);animation:grow 2.6s ease-in-out infinite alternate}@keyframes grow{from{width:10%}}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.fi{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;color:#fff;margin-bottom:10px;transition:transform .3s}.card:hover .fi{transform:rotate(-8deg) scale(1.08)}
+.split{display:grid;grid-template-columns:1fr 1fr;max-width:980px;margin:3vh auto;overflow:hidden;padding:0}.split>div{padding:32px}.side{background:linear-gradient(150deg,#8b5cf6,#3b82f6 50%,#ec4899);color:#fff}
+label.f{display:block;font-weight:600;font-size:.85rem;margin:12px 0 4px}.pw{position:relative}.pw button{position:absolute;right:6px;top:5px;padding:4px 9px;font-size:.8rem}
+.msg{color:var(--r);font-size:.88rem;min-height:1.3em;margin:8px 0}.msg.ok{color:var(--g)}.sb{height:6px;border-radius:4px;background:var(--sf2);margin-top:6px;overflow:hidden}.sb i{display:block;height:100%;transition:.3s}
+select{font:inherit;color:var(--tx);background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:10px}select option{color:#000}
+.av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;background:linear-gradient(135deg,#ec4899,#8b5cf6)}
+.donut{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;flex:none}.donut b{width:62px;height:62px;border-radius:50%;background:var(--bg);display:grid;place-items:center}
+.cfg{border-left-color:var(--k)}footer{text-align:center;padding:30px 0 10px;color:var(--mu);font-size:.85rem}
+@media(max-width:800px){.hgrid,.split{grid-template-columns:1fr}.side{display:none}}
+@media(max-width:900px){.g4{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}}
+@media(max-width:700px){.app,body.mini .app{grid-template-columns:1fr}nav{position:fixed;z-index:8;width:240px;transform:translateX(-100%);transition:.25s;padding-top:calc(16px + env(safe-area-inset-top,0px))}body.open nav{transform:none}body.mini nav span{display:inline}#mtog{display:inline-flex}#ctog{display:none}}
+@media print{nav,.top button,.noprint{display:none!important}.app{display:block}.v{display:block!important}.card{break-inside:avoid}.view{max-height:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<div class="app">
+<nav aria-label="Main"><div class="logo"><svg viewBox="0 0 24 24" class="ic" style="stroke:var(--b);width:26px;height:26px"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12l3 3 5-6"/></svg><span>Tallyfit</span></div><div id="nl"></div></nav>
+<main>
+<div class="top"><button id="mtog" aria-label="Open menu">☰</button><button id="ctog" aria-label="Collapse sidebar"><svg class="ic" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><h1 id="ttl"></h1><button id="theme" aria-label="Toggle light or dark mode">Light mode</button><span id="uchip" class="row" style="margin:0"></span></div>
+
+<section class="v" id="v-home">
+<div class="pnav"><a class="logo" href="#home" style="color:var(--tx);text-decoration:none"><svg viewBox="0 0 24 24" class="ic" style="stroke:#a78bfa;width:28px;height:28px"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12l3 3 5-6"/></svg> Tallyfit</a><div class="row" style="margin:0"><button class="lnk" onclick="sc('top')">Home</button><button class="lnk" onclick="sc('features')">Features</button><button class="lnk" onclick="sc('about')">About</button><button onclick="go('login')">Log in</button><button class="pri" style="padding:8px 16px" onclick="go('register')">Sign up</button></div></div>
+<div class="hgrid" id="top"><div><h1 class="gt">Your Dream Job Starts With a Smarter Resume.</h1><p style="max-width:52ch;color:var(--mu);font-size:1.05rem">Upload your resume, paste a job description, and see which skills match, what's missing, how readable your resume is for applicant tracking systems, and how to rewrite weak bullets. It all runs in your browser.</p><div class="row" style="margin-top:20px"><button class="pri" onclick="go('analyse')">Analyse My Resume</button><button onclick="go('register')">Get Started for Free</button></div></div>
+<div class="card mock"><div class="ill" aria-hidden="true"><i></i><i></i><i></i></div><div class="pv" aria-hidden="true"><span class="meta">Job match</span><div class="bar"><i style="--w:78%;background:linear-gradient(90deg,#8b5cf6,#3b82f6)"></i></div><span class="meta">ATS readability</span><div class="bar"><i style="--w:88%;background:linear-gradient(90deg,#06b6d4,#22c55e)"></i></div><span class="meta">Skill coverage</span><div class="bar"><i style="--w:60%;background:linear-gradient(90deg,#ec4899,#f97316)"></i></div></div><div class="meta">Illustrative preview</div></div></div>
+<h2 id="features" style="font-size:1.6rem">Features</h2><div class="feat">
+<div class="card"><div class="fi" style="background:linear-gradient(135deg,#8b5cf6,#3b82f6)"><svg class="ic" viewBox="0 0 24 24"><path d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01"/></svg></div><h3>Keyword matching</h3><p class="meta">Weighted matching with synonyms such as ML and Machine Learning.</p></div>
+<div class="card"><div class="fi" style="background:linear-gradient(135deg,#06b6d4,#22c55e)"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4"/></svg></div><h3>ATS readability</h3><p class="meta">Checks contact details, headings, dates, symbols and stuffing.</p></div>
+<div class="card"><div class="fi" style="background:linear-gradient(135deg,#ec4899,#f97316)"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div><h3>Skill gaps</h3><p class="meta">Mandatory and preferred skills you have, and those you don't.</p></div>
+<div class="card"><div class="fi" style="background:linear-gradient(135deg,#f472b6,#8b5cf6)"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5l4 4L8 20H4v-4z"/></svg></div><h3>Bullet rewrites</h3><p class="meta">Before and after suggestions that never invent your results.</p></div>
+<div class="card"><div class="fi" style="background:linear-gradient(135deg,#3b82f6,#06b6d4)"><svg class="ic" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></div><h3>Compare 5 jobs</h3><p class="meta">Rank roles by calculated match to find your best fit.</p></div>
+<div class="card"><div class="fi" style="background:linear-gradient(135deg,#22c55e,#3b82f6)"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>Private by design</h3><p class="meta">Resumes stay in your browser. Only scores are saved to your account.</p></div></div>
+<h2 style="font-size:1.6rem;margin-top:30px">How it works</h2><div class="feat"><div class="card"><h3>1. Add your resume</h3><p class="meta">Drop a PDF, DOCX or TXT file, or paste the text.</p></div><div class="card"><h3>2. Paste the job</h3><p class="meta">Add the job description, title and required experience.</p></div><div class="card"><h3>3. Fix the gaps</h3><p class="meta">Follow prioritised actions and re-analyse after edits.</p></div></div>
+<div class="card" id="about"><h2>About Tallyfit</h2><p class="meta">Tallyfit is a heuristic resume checker. It matches keywords, synonyms and readability rules; it is not AI and not an official applicant tracking system, so its scores are estimates and never guarantee an interview.</p></div>
+<div class="card"><h2>Frequently asked questions</h2><details class="it"><summary>Is my resume uploaded anywhere?</summary><p class="meta">No. Files are read inside your browser. When you're signed in, only the job title, company and scores are saved.</p></details><details class="it"><summary>Is the ATS score official?</summary><p class="meta">No. Real ATS platforms differ widely. The score is an estimate of text readability.</p></details><details class="it"><summary>Do I need an account?</summary><p class="meta">Yes. Sign in to use the analyser. Your history stays private to you.</p></details><details class="it"><summary>Can I delete my data?</summary><p class="meta">Yes. Profile, then Delete account removes your profile and history.</p></details></div>
+<div class="card" id="legal"><details class="it"><summary>Privacy Policy</summary><p class="meta">We store your name, email, phone number, registration date, last sign-in date, sign-in count, verification and account status, preferences, and the number, job titles, companies and scores of analyses you run. We use them only to provide and secure your account. The site administrator can view these account details but never your password. We do not use your contact details for marketing. Passwords are handled by Firebase Authentication and never stored by us. Resume and job text are processed in your browser and are not stored. You can delete your account and all stored data at any time from Profile.</p></details><details class="it"><summary>Terms of Service</summary><p class="meta">Tallyfit provides estimates for guidance only, with no guarantee of interviews or hiring outcomes. Use it lawfully, only with documents you have the right to use, and don't misuse or attack the service. We may suspend accounts that abuse it.</p></details></div>
+<footer>© Tallyfit. Heuristic resume analysis. <button class="lnk" onclick="sc('legal')">Privacy and terms</button></footer></section>
+
+<section class="v" id="v-login"><div class="card split"><div class="side"><div class="ill"><i></i><i></i><i></i></div><h2>Welcome back</h2><p>Your scores and history are waiting.</p></div><div><h2>Log in</h2><div class="note cfg">Sign-in isn't connected yet. Add your Firebase config (see README) to enable accounts.</div>
+<label class="f" for="le">Email address</label><input id="le" type="email" autocomplete="email"><label class="f" for="lpw">Password</label><div class="pw"><input id="lpw" type="password" autocomplete="current-password"><button type="button" onclick="tp('lpw',this)">Show</button></div>
+<div class="row" style="justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="lrem" style="width:auto" checked> Remember me</label><button class="lnk" onclick="go('forgot')">Forgot password?</button></div>
+<button class="pri" style="width:100%;justify-content:center" onclick="doLogin()">Log in</button><div class="msg" id="lmsg" role="alert"></div><button style="width:100%;justify-content:center" onclick="google()">Continue with Google</button>
+<p class="meta">New here? <button class="lnk" onclick="go('register')">Create an account</button></p><p class="meta">Phone OTP login is off: it needs Firebase's paid Blaze plan.</p></div></div></section>
+
+<section class="v" id="v-register"><div class="card split"><div class="side"><div class="ill"><i></i><i></i><i></i></div><h2>Build a resume that gets read</h2><p>Save every analysis and track your progress.</p></div><div><h2>Create your account</h2><div class="note cfg">Sign-up isn't connected yet. Add your Firebase config (see README) to enable accounts.</div>
+<label class="f" for="rn">Full name</label><input id="rn" autocomplete="name" maxlength="80"><label class="f" for="re">Email address</label><input id="re" type="email" autocomplete="email">
+<label class="f" for="rp">Phone number</label><div class="row" style="margin:0"><select id="rcc" aria-label="Country code"><option>+91</option><option>+1</option><option>+44</option><option>+61</option><option>+65</option><option>+971</option></select><input id="rp" type="tel" autocomplete="tel-national"></div>
+<label class="f" for="rpw">Password</label><div class="pw"><input id="rpw" type="password" autocomplete="new-password" oninput="strength()"><button type="button" onclick="tp('rpw',this)">Show</button></div><div class="sb"><i id="sbi"></i></div><div class="meta" id="sbt">At least 8 characters with upper and lower case, a number and a symbol.</div>
+<label class="f" for="rpw2">Confirm password</label><div class="pw"><input id="rpw2" type="password" autocomplete="new-password"><button type="button" onclick="tp('rpw2',this)">Show</button></div>
+<p class="meta" style="margin-top:12px">Privacy notice: we collect your name, email and phone to run your account and contact you about it, plus sign-in dates, sign-in count and analysis count to keep the service secure. The site owner (administrator) can view these account details, never your password. Resume text is not stored, and your details are not used for marketing.</p><label style="display:block;margin-top:12px"><input type="checkbox" id="rt" style="width:auto"> I accept the <button class="lnk" onclick="sc('legal')">Terms and Privacy Policy</button></label>
+<button class="pri" style="width:100%;justify-content:center;margin-top:10px" onclick="doReg()">Create account</button><div class="msg" id="rmsg" role="alert"></div><button style="width:100%;justify-content:center" onclick="google()">Continue with Google</button><p class="meta">Already have an account? <button class="lnk" onclick="go('login')">Log in</button></p></div></div></section>
+
+<section class="v" id="v-forgot"><div class="card" style="max-width:460px;margin:8vh auto"><h2>Reset your password</h2><p class="meta">We'll email you a reset link.</p><label class="f" for="fe">Email address</label><input id="fe" type="email"><button class="pri" style="margin-top:12px" onclick="doReset()">Send reset link</button><div class="msg" id="fmsg" role="alert"></div><button class="lnk" onclick="go('login')">Back to log in</button></div></section>
+
+<section class="v" id="v-profile"><div class="g2"><div class="card"><h2>Profile</h2><p class="meta">Email: <b id="pe"></b><br>Member since <span id="pc"></span></p><label class="f" for="pn">Full name</label><input id="pn" maxlength="80"><label class="f" for="pp">Phone with country code</label><input id="pp" type="tel"><button class="pri" style="margin-top:12px" onclick="saveProf()">Save profile</button><div class="msg" id="pmsg" role="alert"></div></div>
+<div class="card"><h2>Delete account</h2><p class="meta">Permanently removes your profile, history and login. Type DELETE to confirm.</p><input id="pdel"><button style="margin-top:10px;border-color:var(--r)" onclick="delAcc()">Delete my account</button><div class="msg" id="dmsg" role="alert"></div></div></div></section>
+
+<section class="v" id="v-dash">
+<div id="welcome"></div>
+ <div id="dsum"></div>
+ <div class="card"><h2>How scores are calculated</h2><p class="meta">Keywords come from a built-in skills list (with synonyms such as ML / Machine Learning, PowerBI / Power BI) plus repeated 1–3 word phrases from the job description. Each keyword gets a weight: ×3 if in the job title, ×2.5 if under a "Required" heading, ×2 if it is a known skill, ×2 if it appears 3+ times. <b>Match score</b> = (matched weight + half of partial weight) ÷ total weight. <b>ATS score</b> = share of text-checkable readability checks passed (warnings count half). <b>Experience</b> = years shown in the resume ÷ years asked. <b>Content quality</b> scores your bullets on numbers, verbs and length. These are heuristics, not a real ATS, and no score guarantees an interview.</p></div>
+</section>
+
+<section class="v" id="v-analyse"><div class="g2">
+ <div class="card"><h2>Your resume</h2>
+  <div class="drop" id="drop" tabindex="0" role="button">Drop a PDF, DOCX or TXT file, or press to browse<input type="file" id="f1" accept=".pdf,.docx,.txt" hidden></div>
+  <div class="fileinfo" id="finfo"></div>
+  <textarea id="resume" placeholder="Or paste your resume text here. You can edit extracted text."></textarea><div class="meta" id="rmeta">0 words</div></div>
+ <div class="card"><h2>Job description</h2>
+  <div class="row"><input id="jt" placeholder="Job title"><input id="jc" placeholder="Company"><input id="je" placeholder="Experience, e.g. 3+ years"></div>
+  <textarea id="jd" placeholder="Paste the full job description"></textarea>
+  <div class="row" style="margin-top:8px"><button onclick="$('f2').click()">Upload JD file</button><input type="file" id="f2" accept=".pdf,.docx,.txt" hidden><button onclick="sample()">Load sample</button><button onclick="reset()">Reset</button></div></div></div>
+ <div style="text-align:center"><button class="pri" id="gob">Analyse resume</button></div>
+</section>
+
+<section class="v" id="v-ats"></section><section class="v" id="v-match"></section><section class="v" id="v-gap"></section><section class="v" id="v-improve"></section>
+
+<section class="v" id="v-compare"><div class="card"><h2>Compare up to 5 jobs</h2><p class="meta">Uses the resume from Resume Analyser. Separate each job with a line containing only ---. First line = job title, second line may start with "Company:".</p><textarea id="multi" style="min-height:170px"></textarea><div class="row" style="margin-top:8px"><button class="pri" onclick="compare()">Rank jobs</button></div></div><div id="cmp"></div></section>
+
+<section class="v" id="v-history"><div class="card"><div class="row" style="justify-content:space-between"><h2>Analysis history</h2><button onclick="clearH()">Clear all</button></div><div id="hist" class="wide"></div></div></section>
+
+<section class="v" id="v-settings"><div class="card"><h2>Settings</h2><div class="it"><label><input type="checkbox" id="smini" style="width:auto"> Start with a collapsed sidebar</label></div><div class="it"><label><input type="checkbox" id="slight" style="width:auto"> Use light mode</label></div><div class="it meta">Privacy: files are read with PDF.js and Mammoth.js inside this page. History is stored only in this browser (localStorage).</div></div></section>
+</main></div><div id="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),2600)};
+const IC={dash:'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 4v3h6V4z',analyse:'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4',ats:'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4',match:'M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01',gap:'M3 12h4l3-8 4 16 3-8h4',improve:'M12 20h9M16.5 3.5l4 4L8 20H4v-4z',compare:'M5 20V10M12 20V4M19 20v-7',history:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',settings:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12h2M3 12h2M12 3v2M12 19v2M17 7l1.5-1.5M5.5 18.5 7 17M17 17l1.5 1.5M5.5 5.5 7 7',profile:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0'};
+const NAV=[['dash','Dashboard'],['analyse','Resume Analyser'],['ats','ATS Score Checker'],['match','Job Description Matcher'],['gap','Skill Gap Analysis'],['improve','Resume Improvement'],['compare','Compare Jobs'],['history','Analysis History'],['settings','Settings'],['profile','Profile']];
+$('nl').innerHTML=NAV.map(([k,n])=>`<a href="#${k}" data-k="${k}"><svg viewBox="0 0 24 24"><path d="${IC[k]}"/></svg><span>${n}</span></a>`).join('');
+function go(k){location.hash=k}
+function route(){const k=NAV.find(n=>n[0]===location.hash.slice(1))?location.hash.slice(1):'dash';document.querySelectorAll('.v').forEach(v=>v.classList.toggle('on',v.id==='v-'+k));document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.k===k));$('ttl').textContent=NAV.find(n=>n[0]===k)[1];document.body.classList.remove('open');if(k==='history')hist();scrollTo(0,0)}
+addEventListener('hashchange',route);
+const ls={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+function theme(l){document.documentElement.dataset.theme=l?'light':'dark';$('theme').textContent=l?'Dark mode':'Light mode';$('slight').checked=l;ls.set('tf_light',l)}
+$('theme').onclick=()=>theme(document.documentElement.dataset.theme!=='light');$('slight').onchange=e=>theme(e.target.checked);
+$('ctog').onclick=()=>document.body.classList.toggle('mini');$('mtog').onclick=()=>document.body.classList.toggle('open');
+$('smini').onchange=e=>{ls.set('tf_mini',e.target.checked);document.body.classList.toggle('mini',e.target.checked)};
+
+/* Skills taxonomy: cat|Name|aliases. t tech, d data, c cloud, b business, m marketing, f finance/banking, h HR, s soft, q qualification */
+const SKILLS=`t|Python|py
+t|SQL|mysql|postgresql|postgres|t sql|pl sql
+t|JavaScript|js
+t|TypeScript
+t|Java
+t|R|r programming
+t|C++|cpp
+t|HTML|html5
+t|CSS|css3
+t|React|reactjs|react.js
+t|Node.js|nodejs
+t|Machine Learning|ml
+t|Deep Learning
+t|NLP|natural language processing
+t|Statistics|statistical analysis
+t|Pandas
+t|TensorFlow
+d|Power BI|powerbi|ms power bi
+d|Tableau
+d|Excel|ms excel|advanced excel
+d|VBA
+d|DAX
+d|Power Query
+d|Data Analysis|data analytics
+d|Data Visualization|data visualisation
+d|Pivot Tables|pivot table
+d|ETL
+c|AWS|amazon web services
+c|Azure
+c|GCP|google cloud
+c|Docker
+c|Kubernetes|k8s
+c|Git|github|gitlab
+c|CI/CD|ci cd
+b|Agile
+b|Scrum
+b|JIRA
+b|Stakeholder Management|stakeholder engagement
+b|Project Management|project planning
+b|Process Improvement
+b|Risk Management
+m|SEO|search engine optimization
+m|Google Analytics|ga4
+m|Google Ads|adwords
+m|Meta Ads|facebook ads
+m|Salesforce
+m|CRM
+m|Content Marketing
+f|GST
+f|Tally|tally erp
+f|SAP|sap fico
+f|IFRS
+f|Budgeting|budget
+f|Forecasting
+f|Variance Analysis
+f|Reconciliation|reconciliations
+f|Financial Modelling|financial modeling
+f|Auditing|audit
+f|Taxation|tax
+f|KYC|know your customer
+f|AML|anti money laundering
+f|Credit Analysis|credit appraisal
+h|Recruitment|talent acquisition
+h|Payroll
+s|Leadership
+s|Communication|communication skills
+s|Problem Solving
+s|Team Management|people management
+s|Negotiation
+s|Presentation|presentation skills
+s|Collaboration|cross functional
+s|Time Management
+q|PMP
+q|CFA
+q|CA|chartered accountant
+q|MBA
+q|Bachelor's|bachelors|b tech|btech|bcom|b.com|b com|bsc|b sc
+q|Master's|masters|m tech|mtech|msc`.split('\n').map(l=>{const p=l.split('|');return{cat:p[0],name:p[1],al:[p[1],...p.slice(2)].map(norm)}});
+const rx=a=>a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+');
+SKILLS.forEach(s=>s.re=new RegExp('(?<![a-z0-9+#])('+s.al.map(rx).join('|')+')(?![a-z0-9+#])','g'));
+const STOP=new Set('a about above after again all also am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here him his how i if in into is it its just me more most my no nor not now of off on once only or other our out over own same she should so some such than that the their them then there these they this those through to too under until up us very was we were what when where which while who whom why will with would you your etc must may per via within across able including include well new strong using use work working'.split(' '));
+const FILLER=new Set('responsibilities responsibility candidate candidates opportunity company role job position team looking ideal join seeking required preferred requirements qualification qualifications skills experience years year good great excellent knowledge ability understanding responsible duties apply description plus hiring successful related relevant own'.split(' '));
+const WEAK=/^(responsible for|worked on|involved in|helped with|helped|assisted with|tasked with|duties included)\b/i;
+const BUZZ=['hardworking','hard working','team player','go-getter','self-motivated','synergy','think outside the box','results-oriented','detail-oriented'];
+const VERBS=['Prepared','Built','Delivered','Analysed','Automated','Coordinated','Improved','Managed'];
+const BANDS=[[80,'Strong match','#22c55e'],[60,'Good match','#4f7cff'],[40,'Needs work','#f5a524'],[0,'Weak match','#ef4b5c']];
+const W={title:3,required:2.5,repeated:2,skill:2};
+function norm(t){return t.toLowerCase().replace(/n't/g,' not').replace(/['’]s\b/g,'').replace(/['’]/g,'').replace(/[-\/_]/g,' ').replace(/[^a-z0-9+#.\s]/g,' ').replace(/\.(?=\s|$)/g,' ').replace(/\s+/g,' ').trim()}
+function stem(w){if(w.length<5)return w;for(const s of['ations','ation','ments','ment','ings','ing','ers','er','ed','es','ly','s'])if(w.endsWith(s)&&w.length-s.length>=4){w=w.slice(0,-s.length);break}return w.replace(/e$/,'')}
+const toks=t=>norm(t).split(' ').map(x=>x.replace(/^\.+|\.+$/g,'')).filter(Boolean);
+const band=p=>BANDS.find(b=>p>=b[0]);
+
+function extract(jd,title){let mode='',terms={};const ts=new Set(toks(title).map(stem));
+ const add=(key,label,mode,skill)=>{const t=terms[key]||(terms[key]={key,label,count:0,req:false,pref:false,skill});t.count++;if(mode==='req')t.req=true;if(mode==='pref')t.pref=true;return t};
+ jd.split('\n').forEach(line=>{const l=line.toLowerCase();
+  if(/^\W*(required|must have|essential|mandatory|requirements|minimum qualifications|what you need)/.test(l)&&l.length<60)mode='req';
+  else if(/^\W*(preferred|good to have|nice to have|bonus|desirable)/.test(l)&&l.length<60)mode='pref';
+  else if(/^\W*(responsibilities|about|benefits|what we offer|who we are)/.test(l)&&l.length<40)mode='';
+  let n=' '+norm(line)+' ';
+  SKILLS.forEach(s=>{const m=n.match(s.re);if(m){m.forEach(()=>add('s:'+s.name,s.name,mode,s));n=n.replace(s.re,' | ')}});
+  const w=n.split(' ').filter(Boolean).map(x=>x.replace(/^\.+|\.+$/g,''));
+  for(let i=0;i<w.length;i++)for(let k=1;k<=3;k++){const g=w.slice(i,i+k);if(g.length<k||g.some(x=>!x||STOP.has(x)||FILLER.has(x)||x==='|'||x.length<3||/^\d+$/.test(x)))continue;const st=g.map(stem);add('n:'+st.join(' '),g.join(' '),mode,null).st=st}});
+ const out=[];Object.values(terms).forEach(t=>{t.title=t.skill?norm(title).includes(t.skill.al[0]):t.st.every(x=>ts.has(x));
+  if(!t.skill&&t.count<2&&!t.title)return;
+  let w=1;if(t.title)w*=W.title;if(t.req)w*=W.required;if(t.count>=3)w*=W.repeated;if(t.skill)w*=W.skill;t.weight=w;out.push(t)});
+ return out.filter(a=>a.skill||!out.some(b=>!b.skill&&b!==a&&b.st.length>a.st.length&&b.count>=a.count&&(' '+b.st.join(' ')+' ').includes(' '+a.st.join(' ')+' '))).sort((a,b)=>b.weight-a.weight).slice(0,70)}
+function matchTerms(terms,resume){const rn=' '+norm(resume)+' ',rs=toks(resume).map(stem),rj=' '+rs.join(' ')+' ',rset=new Set(rs);
+ terms.forEach(t=>{if(t.skill){t.skill.re.lastIndex=0;t.status=t.skill.re.test(rn)?'m':'x'}else if(rj.includes(' '+t.st.join(' ')+' '))t.status='m';else if(t.st.length>1&&t.st.filter(x=>rset.has(x)).length>=Math.ceil(t.st.length/2))t.status='p';else t.status='x'});return terms}
+function pct(ts){const tot=ts.reduce((a,t)=>a+t.weight,0);return tot?Math.round(100*ts.reduce((a,t)=>a+(t.status==='m'?t.weight:t.status==='p'?t.weight/2:0),0)/tot):null}
+function years(t){const m=[...t.matchAll(/(\d+)\s*\+?\s*(?:years|yrs)/gi)].map(x=>+x[1]).filter(x=>x<40);return m.length?Math.max(...m):0}
+function resumeYears(t){const e=years(t),ys=[...t.matchAll(/\b(19[89]\d|20[0-4]\d)\b/g)].map(x=>+x[1]);let span=0;if(ys.length>1){const mn=Math.min(...ys);span=Math.min(40,(/present|current|till date/i.test(t)?new Date().getFullYear():Math.max(...ys))-mn)}return Math.max(e,span)}
+function run(resume,jd,title,expTxt){const terms=matchTerms(extract(jd,title),resume),cat=c=>pct(terms.filter(t=>t.skill&&c.includes(t.skill.cat)));
+ const need=years(expTxt||'')||years(jd),have=resumeYears(resume);
+ return{terms,overall:pct(terms)||0,hard:cat('tdcbmfh'),cert:cat('q'),soft:cat('s'),need,have,exp:need?Math.min(100,Math.round(100*have/need)):null}}
+
+function bullets(r){return r.split('\n').map(x=>x.trim()).filter(x=>/^[-•*▪●◦►–]/.test(x)||x.split(/\s+/).length>=7&&/^[A-Za-z]/.test(x)).map(x=>x.replace(/^[-•*▪●◦►–]\s*/,''))}
+function ats(r,ft){const o=[],words=r.split(/\s+/).filter(Boolean).length,L=r.split('\n').filter(x=>x.trim()),A=(s,t,d)=>o.push({s,t,d});
+ A(/[\w.+-]+@[\w-]+\.[\w.]+/.test(r)?'pass':'fail','Email address','An email is needed to create your candidate record.');
+ A(/(\+?\d[\d\s().-]{8,}\d)/.test(r)?'pass':'fail','Phone number','Add a plain-text phone number near the top.');
+ const f=['experience','education','skills','summary','projects','certifications'].filter(h=>new RegExp('(^|\\n)\\s*'+h,'i').test(r));
+ A(f.length>=3?'pass':f.length>=2?'warn':'fail','Standard section headings','Found: '+(f.join(', ')||'none')+'. Use Summary, Experience, Education and Skills.');
+ A(words<300||words>1000?'warn':'pass','Length ('+words+' words)','Aim for 300–1,000 words (1–2 pages). Freshers can stay near the lower end.');
+ const wide=L.filter(x=>/\t|\s{4,}\S/.test(x)).length/Math.max(1,L.length);
+ A(wide>.25?'warn':'pass','Tables or columns',wide>.25?'Widely spaced text suggests columns; parsers may read them out of order.':'No sign of jumbled columns in the extracted text.');
+ const df=[/\b\d{1,2}\/\d{4}\b/,/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{4}\b/i,/\b\d{4}-\d{2}\b/].filter(x=>x.test(r)).length;
+ A(df>1?'warn':'pass','Date formats',df>1?'Mixed date styles. Pick one, such as "Mar 2021".':'Dates look consistent.');
+ const odd=(r.match(/[^\x00-\x7F•–—’‘“”₹]/g)||[]).length;A(odd>8?'warn':'pass','Special characters',odd>8?odd+' unusual symbols may turn into garbage.':'No problem symbols.');
+ const rn=' '+norm(r)+' ',st=SKILLS.filter(s=>(rn.match(s.re)||[]).length>5).map(s=>s.name);
+ A(st.length?'warn':'pass','Keyword stuffing',st.length?st.join(', ')+' appear more than 5 times.':'No keyword is overused.');
+ A(ft==='pdf-scan'?'fail':'pass','File readability',ft==='pdf-scan'?'Almost no text could be extracted; this looks like a scanned PDF. Use a text-based PDF or DOCX.':'Text was extracted successfully.');
+ [[/\b(date of birth|dob)\b/i,'Date of birth'],[/\bmarital status\b/i,'Marital status'],[/\bfather'?s? name\b/i,"Father's name"],[/\b(gender|sex)\s*[:-]/i,'Gender'],[/i hereby declare|\bdeclaration\b/i,'Declaration'],[/\b(permanent address|house no|flat no)\b/i,'Full address'],[/\bphoto(graph)?\b/i,'Photograph']].forEach(([re,t])=>{if(re.test(r))A('warn','Remove: '+t,'Not a hiring criterion; it uses space and can invite bias.')});
+ const man=['Images, icons and logos','Headers and footers (contact details placed there are often skipped)','Fonts, colours and text boxes'].map(t=>({s:'man',t,d:'Cannot be seen in extracted text. Check the original file by hand.'}));
+ return{o,man,score:Math.round(100*o.reduce((a,x)=>a+(x.s==='pass'?1:x.s==='warn'?.5:0),0)/o.length)}}
+function content(r){const b=bullets(r),res=[],rw=[],q=b.filter(x=>/\d|%|₹|\$|lakh|crore|million/i.test(x)),qp=b.length?Math.round(100*q.length/b.length):0,A=(s,t,d)=>res.push({s,t,d});
+ A(qp>=40?'pass':'warn','Measurable results in '+qp+'% of bullets','Target 40%+. '+(b.length?'Without numbers: '+b.filter(x=>!q.includes(x)).slice(0,3).map(x=>'"'+x.slice(0,55)+'…"').join('; '):'No bullets detected.'));
+ const weak=b.filter(x=>WEAK.test(x));A(weak.length?'warn':'pass',weak.length+' weak openers','Replace "Responsible for", "Worked on" with a verb that truthfully describes what you did: '+VERBS.join(', ')+'.');
+ weak.forEach(x=>rw.push([x,'['+VERBS.slice(0,3).join(' / ')+'] '+x.replace(WEAK,'').trim()+(/\d/.test(x)?'':', [add a real result: volume, %, time or ₹ saved]')]));
+ const fv={};b.forEach(x=>{const v=x.split(/\s+/)[0].toLowerCase();fv[v]=(fv[v]||0)+1});const rep=Object.entries(fv).filter(([v,c])=>c>2&&v.length>3);
+ A(rep.length?'warn':'pass','Repeated openers',rep.length?rep.map(([v,c])=>v+' ×'+c).join(', '):'Openers are varied.');
+ const wc={};toks(r).filter(w=>w.length>4&&!STOP.has(w)).forEach(w=>wc[w]=(wc[w]||0)+1);const rw2=Object.entries(wc).filter(([,c])=>c>5).map(([w,c])=>w+' ×'+c);
+ A(rw2.length?'warn':'pass','Repeated words',rw2.length?rw2.slice(0,6).join(', '):'No word is overused.');
+ const bz=BUZZ.filter(w=>r.toLowerCase().includes(w));A(bz.length?'warn':'pass','Buzzwords',bz.length?bz.join(', ')+'. Show these through results instead.':'None found.');
+ const fp=b.filter(x=>/\b(i|me|my)\b/i.test(x));A(fp.length?'warn':'pass','First person ('+fp.length+')','Start bullets with the action, not "I".');
+ const ps=b.filter(x=>/\b(was|were|been|being)\s+\w+ed\b/i.test(x));A(ps.length?'warn':'pass','Passive voice ('+ps.length+')',ps.length?'e.g. "'+ps[0].slice(0,60)+'…"':'None detected.');
+ const lg=b.filter(x=>x.split(/\s+/).length>30);A(lg.length?'warn':'pass','Long bullets ('+lg.length+')','Keep bullets under 30 words for readability.');
+ b.filter(x=>!WEAK.test(x)&&!q.includes(x)).slice(0,2).forEach(x=>rw.push([x,x.replace(/\.$/,'')+', [add a real result if you have one]']));
+ return{res,rw,score:Math.round(100*res.reduce((a,x)=>a+(x.s==='pass'?1:.4),0)/res.length)}}
+
+function pats(t){return t.skill?t.skill.al.map(rx):[t.st.map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\w*').join('\\W+')]}
+function hl(text,spec){const sp=[];spec.forEach(({t,c})=>pats(t).forEach(p=>{const re=new RegExp('(?<![A-Za-z0-9+#])'+p+'(?![A-Za-z0-9+#])','gi');let m;while((m=re.exec(text))){sp.push([m.index,m.index+m[0].length,c]);if(!m[0].length)re.lastIndex++}}));
+ sp.sort((a,b)=>a[0]-b[0]||b[1]-a[1]);let o='',p=0;sp.forEach(([s,e,c])=>{if(s<p)return;o+=esc(text.slice(p,s))+`<mark class="${c}">${esc(text.slice(s,e))}</mark>`;p=e});return o+esc(text.slice(p))}
+
+let R=null,sel=null,FT='text';
+const ring=(p,l,tip)=>{const v=p??0,c=band(v)[2];return`<div class="score" data-tip="${esc(tip)}"><svg viewBox="0 0 110 110"><circle cx="55" cy="55" r="46" fill="none" stroke="var(--sf2)" stroke-width="10"/><circle class="v" cx="55" cy="55" r="46" fill="none" stroke="${c}" stroke-width="10" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="289" data-o="${289*(1-v/100)}"/></svg><b>${p===null?'–':v+'%'}</b><div class="meta">${l}</div></div>`};
+const barr=(n,v,x)=>`<div><b>${n}</b> <span class="meta">${v===null?'not in this job description':v+'%'}${x||''}</span><div class="bar"><i style="width:${v||0}%;background:${band(v||0)[2]}"></i></div></div>`;
+const li=x=>`<div class="it"><span class="tag ${x.s}">${{pass:'Pass',warn:'Warning',fail:'Issue',man:'Check'}[x.s]}</span><b>${esc(x.t)}</b><div class="meta">${esc(x.d)}</div></div>`;
+const chips=(arr,c)=>arr.map(t=>`<button class="chip ${c}" data-k="${esc(t.key)}" title="Find in documents">${esc(t.label)} <span class="meta">×${t.count}</span></button>`).join('')||'<span class="meta">None</span>';
+const NEED='<div class="card empty"><h2>No analysis yet</h2><p>Add a resume and job description first.</p><button class="pri" onclick="go(\'analyse\')">Open Resume Analyser</button></div>';
+const DIS='<div class="note">Estimate only. Tallyfit uses keyword, synonym and readability rules, not AI or a real applicant tracking system. A high score does not guarantee an interview.</div>';
+
+function analyse(){const resume=$('resume').value.trim(),jd=$('jd').value.trim();
+ if(!resume||!jd){toast('Add both a resume and a job description first.');return}
+ if(resume.split(/\s+/).length<30){toast('Resume text looks too short to analyse. Paste the full text.');return}
+ const b=$('gob');b.innerHTML='<span class="spin"></span> Analysing…';b.disabled=true;
+ setTimeout(()=>{try{R=run(resume,jd,$('jt').value,$('je').value);Object.assign(R,{resume,jd,A:ats(resume,FT),C:content(resume),title:$('jt').value||'Untitled role',co:$('jc').value});render();save();go('match')}catch(e){toast('Analysis failed: '+e.message)}b.innerHTML='Analyse resume';b.disabled=false},350)}
+
+function recs(){const a=[],T=R.terms;
+ T.filter(t=>t.status==='x').slice(0,6).forEach(t=>a.push(`If you have "${t.label}", add it to your ${t.skill&&t.skill.cat==='q'?'Education':'Skills or Experience'} section with a line on where you used it. It appears ${t.count}× in the job description${t.title?', including the title':t.req?', under required skills':''}. If you don't have it yet, consider a short course or project before applying.`));
+ T.filter(t=>t.status==='p').slice(0,2).forEach(t=>a.push(`Use the job's exact phrase "${t.label}" where it truthfully describes your work.`));
+ if(R.need&&R.have<R.need)a.push(`The job asks for ${R.need}+ years and your resume shows about ${R.have}. Make dates explicit and lead with your deepest, most relevant work.`);
+ R.A.o.filter(x=>x.s==='fail').forEach(x=>a.push('Fix: '+x.t+'. '+x.d));return a}
+
+function render(){const T=R.terms,m=T.filter(t=>t.status==='m'),p=T.filter(t=>t.status==='p'),x=T.filter(t=>t.status==='x'),bd=band(R.overall);
+ $('dsum').innerHTML=`<div class="card"><div class="row" style="justify-content:space-between"><h2>Latest: ${esc(R.title)}${R.co?' at '+esc(R.co):''}</h2><div class="row noprint"><button onclick="print()">Download PDF report</button><button onclick="dl()">Download suggestions</button></div></div>
+ <div class="g4">${ring(R.overall,'Job match','Weighted keyword match against this job description')}${ring(R.A.score,'ATS readability','Share of text-checkable ATS checks passed')}${ring(R.C.score,'Content quality','Bullet quality: numbers, verbs, length, voice')}${ring(R.exp,'Experience','Years in resume ÷ years asked')}</div>
+ <div class="row" style="align-items:center;gap:16px;margin:14px 0">${donut(m.length,p.length,x.length)}<p style="margin:0"><b style="color:${bd[2]}">${bd[1]}.</b> ${m.length} matched, ${p.length} partial, ${x.length} missing keywords.</p></div>
+ ${barr('Hard skills and tools',R.hard)}${barr('Soft skills',R.soft)}${barr('Qualifications',R.cert)}${barr('Experience alignment',R.exp,R.need?` (asks ${R.need} yrs, shows ~${R.have})`:'')}${DIS}</div>`;
+ $('v-match').innerHTML=DIS+$('dsum').innerHTML.replace(/<div class="note">.*?<\/div>/,'')+`<div class="card"><h2>Keywords</h2><div class="g2"><div><h3>Matched</h3><div class="chips">${chips(m,'cg')}</div><h3 style="margin-top:14px">Partially matched</h3><div class="chips">${chips(p,'ca')}</div></div><div><h3>Missing</h3><div class="chips">${chips(x,'cr')}</div><button class="noprint" style="margin-top:10px" onclick="copyM()">Copy missing keywords</button></div></div></div>
+ <div class="card"><h2>Side by side</h2><p class="meta">Green: in both. Red: missing from your resume. Amber: the keyword you selected.</p><div class="g2"><div class="view" id="vr"></div><div class="view" id="vj"></div></div></div>`;
+ const sk=(f,c)=>chips(T.filter(t=>t.skill&&f(t)),c);
+ $('v-gap').innerHTML=`<div class="g2"><div class="card"><h2>Mandatory skills</h2><p class="meta">Listed under a "Required" heading or in the title.</p><div class="chips">${chips(T.filter(t=>t.req||t.title).filter(t=>t.skill||t.status!=='p'),'')}</div></div><div class="card"><h2>Preferred skills</h2><p class="meta">Listed under "Preferred" or "Nice to have".</p><div class="chips">${chips(T.filter(t=>t.pref&&!t.req),'')}</div></div></div>
+ <div class="card"><h2>Recognised skills by status</h2><div class="g2"><div><h3>You have</h3><div class="chips">${sk(t=>t.status==='m','cg')}</div></div><div><h3>Gaps</h3><div class="chips">${sk(t=>t.status==='x','cr')}</div></div></div></div>
+ <div class="card"><h2>Recommendations</h2>${recs().map((a,i)=>`<div class="it"><b>${i+1}.</b> ${esc(a)}</div>`).join('')||'<p class="meta">No major gaps found.</p>'}<div class="note" style="margin-top:12px">Only add skills you genuinely have. Interviewers will test them.</div></div>`;
+ document.querySelectorAll('#v-gap .chip').forEach(c=>{const t=T.find(t=>t.key===c.dataset.k);c.classList.add({m:'cg',p:'ca',x:'cr'}[t.status])});
+ const g=k=>R.A.o.filter(x=>x.s===k).map(li).join('')||'<p class="meta">None</p>';
+ $('v-ats').innerHTML=`<div class="card"><div class="row" style="align-items:center;gap:20px">${ring(R.A.score,'ATS readability','Pass = 1, warning = 0.5, issue = 0')}<p class="meta" style="flex:1">Checks below are verified from the extracted text. Visual formatting cannot be seen in text, so it is listed separately for you to check by hand.</p></div></div>
+ <div class="g2"><div class="card"><h2>Issues</h2>${g('fail')}<h2 style="margin-top:16px">Warnings</h2>${g('warn')}</div><div class="card"><h2>Passed</h2>${g('pass')}<h2 style="margin-top:16px">Needs manual inspection</h2>${R.A.man.map(li).join('')}</div></div>`;
+ const secs=['summary','experience','education','skills'].filter(h=>!new RegExp('(^|\\n)\\s*'+h,'i').test(R.resume));
+ $('v-improve').innerHTML=`<div class="g2"><div class="card"><h2>Content checks</h2>${R.C.res.map(li).join('')}</div><div class="card"><h2>Section recommendations</h2>${secs.length?secs.map(s=>`<div class="it">Add a clearly labelled <b>${s[0].toUpperCase()+s.slice(1)}</b> heading.</div>`).join(''):'<p class="meta">All core sections are present.</p>'}<h2 style="margin-top:16px">Rewrite suggestions</h2>${R.C.rw.map(([a,c])=>`<div class="it"><div class="meta">Before</div>${esc(a)}<div class="meta" style="margin-top:4px">After</div><span style="color:var(--g)">${esc(c)}</span></div>`).join('')||'<p class="meta">No weak bullets found.</p>'}<p class="meta">Brackets mark what only you can fill in. Tallyfit never invents numbers or experience.</p><button class="noprint" onclick="dl()">Download suggestions</button></div></div>`;
+ sel=null;paint();
+ requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelectorAll('circle.v').forEach(c=>c.style.strokeDashoffset=c.dataset.o)));
+ document.querySelectorAll('.score b').forEach(b=>{const n=parseInt(b.textContent);if(isNaN(n))return;const t0=performance.now();(function f(t){const k=Math.min(1,(t-t0)/1000);b.textContent=Math.round(n*k)+'%';if(k<1)requestAnimationFrame(f)})(t0)})}
+function paint(){if(!R||!$('vr'))return;const g=R.terms.filter(t=>t.status==='m').map(t=>({t,c:'hg'})),x=R.terms.filter(t=>t.status==='x').map(t=>({t,c:'hr'})),s=sel?[{t:sel,c:'hs'}]:[];
+ $('vr').innerHTML=hl(R.resume,sel?s:g);$('vj').innerHTML=hl(R.jd,sel?s:[...g,...x]);const h=$('vj').querySelector('mark.hs')||$('vr').querySelector('mark.hs');if(h)h.scrollIntoView({block:'nearest'})}
+document.addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c||!R)return;const t=R.terms.find(t=>t.key===c.dataset.k);sel=sel===t?null:t;if(!$('v-match').classList.contains('on'))go('match');setTimeout(()=>{paint();$('vj').scrollIntoView({block:'nearest',behavior:'smooth'})},50)});
+function copyM(){const s=R.terms.filter(t=>t.status==='x').map(t=>t.label).join(', ');navigator.clipboard.writeText(s).then(()=>toast('Missing keywords copied')).catch(()=>toast('Copy blocked by the browser'))}
+function dl(){if(!R)return;const t=`Tallyfit report: ${R.title}${R.co?' at '+R.co:''}\nJob match ${R.overall}% | ATS ${R.A.score}% | Content ${R.C.score}%\n\nRecommendations\n${recs().map((a,i)=>i+1+'. '+a).join('\n')}\n\nContent checks\n${R.C.res.map(x=>'- '+x.t+': '+x.d).join('\n')}\n\nRewrites\n${R.C.rw.map(([a,c])=>'Before: '+a+'\nAfter: '+c).join('\n\n')}\n\nMissing keywords: ${R.terms.filter(t=>t.status==='x').map(t=>t.label).join(', ')}`;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));a.download='tallyfit-suggestions.txt';a.click();navigator.clipboard?.writeText(t).then(()=>toast('Suggestions downloaded and copied')).catch(()=>{})}
+function save(){const h=ls.get('tf_hist',[]);h.unshift({id:Date.now(),t:R.title,c:R.co,d:new Date().toLocaleString(),s:R.overall,a:R.A.score});ls.set('tf_hist',h.slice(0,40))}
+function hist(){const h=ls.get('tf_hist',[]);$('hist').innerHTML=h.length?'<table><tr><th>Role</th><th>Date</th><th>Match</th><th>ATS</th><th></th></tr>'+h.map(x=>`<tr><td>${esc(x.t)}${x.c?' at '+esc(x.c):''}</td><td>${esc(x.d)}</td><td><b style="color:${band(x.s)[2]}">${x.s}%</b></td><td>${x.a??'–'}%</td><td><button onclick="delH(${x.id})" aria-label="Delete record">Delete</button></td></tr>`).join('')+'</table>':'<div class="empty">No analyses yet. Run one from Resume Analyser.</div>'}
+function delH(id){ls.set('tf_hist',ls.get('tf_hist',[]).filter(x=>x.id!==id));hist();toast('Record deleted')}
+let armed=0;function clearH(){if(Date.now()-armed>3000){armed=Date.now();toast('Press Clear all again to confirm');return}ls.set('tf_hist',[]);hist();toast('History cleared')}
+function compare(){const r=$('resume').value.trim();if(!r){toast('Add your resume in Resume Analyser first.');return}
+ const jds=$('multi').value.split(/^\s*---+\s*$/m).map(x=>x.trim()).filter(Boolean).slice(0,5);if(!jds.length){toast('Paste at least one job description.');return}
+ const rows=jds.map(j=>{const L=j.split('\n'),t=L[0].slice(0,60),cm=(L[1]||'').match(/^company:\s*(.+)/i),x=run(r,j,t,'');return{t,c:cm?cm[1]:'–',s:x.overall,miss:x.terms.filter(k=>k.status==='x').slice(0,4).map(k=>k.label)}}).sort((a,b)=>b.s-a.s),top=rows[0].s||1;
+ $('cmp').innerHTML=`<div class="card"><h2>Ranking</h2>${rows.map(x=>`<div><b>${esc(x.t)}</b> <span class="meta">${x.s}%</span><div class="bar" style="height:14px"><i style="width:${x.s}%;background:${band(x.s)[2]}"></i></div></div>`).join('')}<p>Recommended: <b>${esc(rows[0].t)}</b>, the highest calculated match.</p></div><div class="card wide"><table><tr><th>#</th><th>Job</th><th>Company</th><th>Match</th><th>Relative fit</th><th>Top missing skills</th></tr>${rows.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.t)}</td><td>${esc(x.c)}</td><td><b style="color:${band(x.s)[2]}">${x.s}%</b></td><td>${Math.round(100*x.s/top)}% of best</td><td>${esc(x.miss.join(', ')||'None')}</td></tr>`).join('')}</table></div>`}
+function wc(){const w=$('resume').value.split(/\s+/).filter(Boolean).length;$('rmeta').textContent=w+' words, about '+(w?Math.max(1,Math.round(w/450*10)/10):0)+' pages'}
+async function readFile(f,target){const ext=f.name.split('.').pop().toLowerCase(),info=target==='resume';let txt='',pages='';
+ const st=(s,ok)=>info&&($('finfo').innerHTML=`<b>${esc(f.name)}</b><span class="meta">${(f.size/1024).toFixed(1)} KB${pages}</span><span class="tag ${ok?'pass':'warn'}">${s}</span><button onclick="$('f1').click()">Replace</button><button onclick="rmFile()">Remove</button>`);
+ if(!['pdf','docx','txt'].includes(ext)){toast('Unsupported file. Use PDF, DOCX or TXT.');return}
+ if(f.size>10e6){toast('File is over 10 MB.');return}st('Reading…',1);
+ try{if(ext==='txt')txt=await f.text();
+  else if(ext==='docx'){if(!window.mammoth)throw Error('DOCX reader did not load. Check your connection or paste the text.');txt=(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value}
+  else{if(!window.pdfjsLib)throw Error('PDF reader did not load. Check your connection or paste the text.');pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+   const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;pages=', '+pdf.numPages+' page'+(pdf.numPages>1?'s':'');
+   for(let i=1;i<=pdf.numPages;i++){const c=await(await pdf.getPage(i)).getTextContent();let y=null;c.items.forEach(it=>{const ny=it.transform[5];txt+=(y!==null&&Math.abs(ny-y)>3?'\n':' ')+it.str;y=ny});txt+='\n'}}
+ }catch(e){st('Failed',0);toast(e.message||'Could not read that file. Paste the text instead.');return}
+ txt=txt.trim();if(info)FT=ext==='pdf'&&txt.length<50?'pdf-scan':'text';
+ if(!txt){st('Empty or scanned',0);toast('No text found. It may be a scanned image; paste the text instead.');return}
+ $(target).value=txt;wc();st(FT==='pdf-scan'?'Scanned?':'Extracted',FT!=='pdf-scan')}
+function rmFile(){$('finfo').innerHTML='';$('resume').value='';$('f1').value='';FT='text';wc()}
+const d=$('drop');d.onclick=()=>$('f1').click();d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('f1').click()}};
+$('f1').onchange=e=>e.target.files[0]&&readFile(e.target.files[0],'resume');$('f2').onchange=e=>e.target.files[0]&&readFile(e.target.files[0],'jd');
+d.ondragover=e=>{e.preventDefault();d.classList.add('on')};d.ondragleave=()=>d.classList.remove('on');d.ondrop=e=>{e.preventDefault();d.classList.remove('on');e.dataTransfer.files[0]&&readFile(e.dataTransfer.files[0],'resume')};
+$('resume').oninput=wc;$('gob').onclick=analyse;
+function reset(){['resume','jd','jt','jc','je'].forEach(i=>$(i).value='');rmFile();R=null;$('dsum').innerHTML='';['ats','match','gap','improve'].forEach(k=>$('v-'+k).innerHTML=NEED);toast('Analysis reset')}
+function sample(){$('jt').value='Senior Data Analyst';$('jc').value='Acme Retail';$('je').value='5+ years';
+ $('jd').value=`Senior Data Analyst\nAbout the role\nWe are looking for a data analyst to own reporting for our retail business.\nRequired\n- 5+ years of experience in data analysis\n- Strong SQL and Power BI skills, including DAX\n- Advanced Excel and pivot tables\n- Stakeholder management and clear communication\nPreferred\n- Python for automation\n- Tableau\n- Forecasting and variance analysis\nResponsibilities\n- Build Power BI dashboards for the sales team\n- Automate monthly reporting and reconciliation`;
+ $('resume').value=`Priya Sharma\npriya.sharma@email.com | +91 98765 43210 | Bengaluru\n\nSUMMARY\nHardworking team player with 3 years of experience in analytics.\n\nEXPERIENCE\nBusiness Analyst, XYZ Ltd, Jan 2021 to Present\n- Responsible for preparing weekly sales reports in Excel\n- Worked on dashboards using PowerBI for the regional team\n- Built SQL queries to pull data from MySQL, cutting report time by 40%\n- Involved in monthly financial analysis with the finance team\n\nEDUCATION\nB.Com, Bangalore University, 2020\n\nSKILLS\nExcel, SQL, PowerBI, communication`;
+ $('multi').value=`Senior Data Analyst\nCompany: Acme Retail\nRequired: SQL, Power BI, DAX, Excel, 5+ years\n---\nBI Developer\nCompany: Nova Bank\nRequired: Power BI, SQL, ETL, Azure, KYC reporting\n---\nMarketing Analyst\nCompany: Brightly\nRequired: Google Analytics, SEO, Excel, communication`;wc()}
+['ats','match','gap','improve'].forEach(k=>$('v-'+k).innerHTML=NEED);
+/* ===== FIREBASE: paste your web app config here (Firebase console > Project settings > Your apps > Config). Leave null to run without accounts. ===== */
+const FIREBASE_CONFIG=window.FIREBASE_CONFIG||null; /* set it in firebase-config.js */ // e.g. {apiKey:"...",authDomain:"your-app.firebaseapp.com",projectId:"your-app",appId:"..."}
+
+let U=null,AUTH=null,DB=null;const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const AE={'auth/email-already-in-use':'An account with this email already exists. Log in instead.','auth/invalid-credential':'Incorrect email or password.','auth/wrong-password':'Incorrect email or password.','auth/user-not-found':'Incorrect email or password.','auth/too-many-requests':'Too many attempts. Wait a few minutes or reset your password.','auth/weak-password':'Choose a stronger password.','auth/invalid-email':'Enter a valid email address.','auth/popup-closed-by-user':'Google sign-in was cancelled.','auth/unauthorized-domain':'This domain is not authorised in Firebase. See README.','auth/requires-recent-login':'For security, log out, log in again, then retry.','auth/network-request-failed':'Network error. Check your connection.','auth/user-disabled':'This account has been disabled. Contact the site owner.','permission-denied':'You don\'t have access to that data.'};
+const ae=e=>AE[e&&e.code]||'Something went wrong. Please try again.';
+const msg=(id,t,ok)=>{const el=$(id);el.textContent=t;el.className='msg'+(ok?' ok':'')};
+const live=()=>{if(!AUTH){toast('Accounts are not connected yet. Add your Firebase config first.');return false}return true};
+const ini=u=>(u.displayName||u.email).split(/[\s@]+/).map(s=>s[0]).slice(0,2).join('').toUpperCase();
+const TS=()=>firebase.firestore.FieldValue.serverTimestamp(),uref=()=>DB.collection('users').doc(U.uid);
+function sc(id){if(location.hash!=='#home'&&location.hash)go('home');setTimeout(()=>$(id).scrollIntoView({behavior:'smooth'}),90)}
+function tp(id,b){const i=$(id),s=i.type==='password';i.type=s?'text':'password';b.textContent=s?'Hide':'Show'}
+function donut(a,b,c){const t=a+b+c||1,A=a/t*100,B=A+b/t*100;return`<div class="donut" role="img" aria-label="${a} matched, ${b} partial, ${c} missing" style="background:conic-gradient(var(--g) 0 ${A}%,var(--a) 0 ${B}%,var(--r) 0)"><b>${a+b+c}</b></div>`}
+function pwScore(p){return[p.length>=8,p.length>=12,/[a-z]/.test(p)&&/[A-Z]/.test(p),/\d/.test(p),/[^A-Za-z0-9]/.test(p)].filter(Boolean).length}
+function strength(){const s=pwScore($('rpw').value),c=['#ef4444','#ef4444','#f97316','#eab308','#22c55e','#06b6d4'][s];$('sbi').style.cssText=`width:${s*20}%;background:${c}`;$('sbt').textContent=['Too short','Weak','Fair','Good','Strong','Very strong'][s]}
+const PUB=['home','login','register','forgot'],PROT=NAV.map(n=>n[0]);
+function route(){let k=location.hash.slice(1)||(U?'dash':'login');if(!PUB.includes(k)&&!NAV.some(n=>n[0]===k))k='home';
+ if(PROT.includes(k)&&!U){if(location.hash&&location.hash!=='#login')toast(AUTH?'Please log in first.':'Accounts are not connected yet. Add your Firebase config in firebase-config.js.');k='login'}
+ if(U&&(k==='login'||k==='register'))k='dash';
+ document.body.classList.toggle('pub',PUB.includes(k));document.querySelectorAll('.v').forEach(v=>v.classList.toggle('on',v.id==='v-'+k));document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.k===k));$('ttl').textContent=(NAV.find(n=>n[0]===k)||[0,''])[1];document.body.classList.remove('open');
+ if(k==='history')hist();if(k==='dash')dash();if(k==='profile')prof();scrollTo(0,0)}
+function uchip(){$('uchip').innerHTML=U?`<button onclick="go('profile')" aria-label="Profile" style="padding:2px;border-radius:50%"><span class="av">${esc(ini(U))}</span></button><button onclick="logout()">Log out</button>`:`<button onclick="go('login')">Log in</button>`}
+function authInit(){const ok=FIREBASE_CONFIG&&window.firebase;document.querySelectorAll('.cfg').forEach(e=>e.hidden=!!ok);uchip();
+ if(!ok){route();return}
+ try{firebase.initializeApp(FIREBASE_CONFIG);AUTH=firebase.auth();DB=firebase.firestore()}catch(e){AUTH=null;route();return}
+ AUTH.onAuthStateChanged(u=>{U=u&&(u.emailVerified||u.providerData.some(p=>p.providerId!=='password'))?u:null;uchip();route()})}
+async function doReg(){const n=$('rn').value.trim(),e=$('re').value.trim().toLowerCase(),cc=$('rcc').value,ph=$('rp').value.replace(/[\s-]/g,''),pw=$('rpw').value;
+ if(n.length<2)return msg('rmsg','Enter your full name.');if(!EMAIL.test(e))return msg('rmsg','Enter a valid email address.');
+ if(!(cc==='+91'?/^[6-9]\d{9}$/:/^\d{6,14}$/).test(ph))return msg('rmsg',cc==='+91'?'Enter a 10-digit Indian mobile number.':'Enter a valid phone number.');
+ if(pw.length<8)return msg('rmsg','Password must be at least 8 characters.');if(pwScore(pw)<3)return msg('rmsg','Make the password stronger: mix case, numbers and symbols.');
+ if(pw!==$('rpw2').value)return msg('rmsg','Passwords do not match.');if(!$('rt').checked)return msg('rmsg','Accept the Terms and Privacy Policy to continue.');if(!live())return;
+ msg('rmsg','Creating account…',1);try{const c=await AUTH.createUserWithEmailAndPassword(e,pw);await c.user.updateProfile({displayName:n});
+ await DB.collection('users').doc(c.user.uid).set({uid:c.user.uid,name:n,email:e,phone:cc+ph,createdAt:TS(),lastLogin:null,loginCount:0,emailVerified:false,status:'active',analysisCount:0,prefs:{light:document.documentElement.dataset.theme==='light'}});
+ await c.user.sendEmailVerification();await AUTH.signOut();msg('rmsg','Account created. Open the link we emailed you to verify, then log in.',1)}catch(er){msg('rmsg',ae(er))}}
+async function doLogin(){const e=$('le').value.trim(),pw=$('lpw').value;if(!EMAIL.test(e)||!pw)return msg('lmsg','Enter your email and password.');if(!live())return;
+ try{const P=firebase.auth.Auth.Persistence;await AUTH.setPersistence($('lrem').checked?P.LOCAL:P.SESSION);const c=await AUTH.signInWithEmailAndPassword(e,pw);
+ if(!c.user.emailVerified){await c.user.sendEmailVerification().catch(()=>{});await AUTH.signOut();return msg('lmsg','Your email is not verified yet. We sent a fresh verification link.')}$('lpw').value='';await recordLogin(c.user);go('dash')}catch(er){msg('lmsg',ae(er))}}
+async function google(){if(!live())return;try{const c=await AUTH.signInWithPopup(new firebase.auth.GoogleAuthProvider()),r=DB.collection('users').doc(c.user.uid);
+ if(!(await r.get()).exists)await r.set({uid:c.user.uid,name:c.user.displayName||'',email:c.user.email,phone:'',createdAt:TS(),lastLogin:null,loginCount:0,emailVerified:false,status:'active',analysisCount:0,prefs:{}});await recordLogin(c.user);if(!(await r.get()).data().phone)toast('Please add your phone number in Profile.');go('dash')}catch(er){toast(ae(er))}}
+async function doReset(){const e=$('fe').value.trim();if(!EMAIL.test(e))return msg('fmsg','Enter a valid email address.');if(!live())return;try{await AUTH.sendPasswordResetEmail(e)}catch(er){if(er.code==='auth/too-many-requests')return msg('fmsg',ae(er))}msg('fmsg','If an account exists for that email, a reset link is on its way.',1)}
+async function recordLogin(u){try{await DB.collection('users').doc(u.uid).update({lastLogin:TS(),loginCount:firebase.firestore.FieldValue.increment(1),emailVerified:true});await DB.collection('logins').add({uid:u.uid,email:u.email,at:TS()})}catch(e){}}
+function logout(){AUTH&&AUTH.signOut().then(()=>{toast('Logged out');go('home')})}
+async function loadH(){try{const s=await uref().collection('analyses').orderBy('createdAt','desc').limit(50).get();return s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){toast(ae(e));return[]}}
+function save(){if(!U){toast('Log in to save analyses to your private history.');return}uref().collection('analyses').add({title:R.title.slice(0,100),company:(R.co||'').slice(0,100),match:R.overall,ats:R.A.score,content:R.C.score,createdAt:TS()}).then(()=>uref().update({analysisCount:firebase.firestore.FieldValue.increment(1)})).catch(e=>toast(ae(e)))}
+const dt=h=>h.createdAt&&h.createdAt.toDate?h.createdAt.toDate().toLocaleString():'Just now';
+async function hist(){if(!U){$('hist').innerHTML='<div class="empty">Log in to see your private history.</div>';return}const H=await loadH();
+ $('hist').innerHTML=H.length?'<table><tr><th>Role</th><th>Date</th><th>Match</th><th>ATS</th><th></th></tr>'+H.map(x=>`<tr><td>${esc(x.title)}${x.company?' at '+esc(x.company):''}</td><td>${esc(dt(x))}</td><td><b style="color:${band(x.match)[2]}">${x.match}%</b></td><td>${x.ats}%</td><td><button onclick="delH('${esc(x.id)}')">Delete</button></td></tr>`).join('')+'</table>':'<div class="empty">No analyses yet. Run one from Resume Analyser.</div>'}
+async function delH(id){try{await uref().collection('analyses').doc(id).delete();toast('Record deleted');hist()}catch(e){toast(ae(e))}}
+async function wipe(){let H;while((H=await loadH()).length){const b=DB.batch();H.forEach(h=>b.delete(uref().collection('analyses').doc(h.id)));await b.commit()}}
+async function clearH(){if(!U)return;if(Date.now()-armed>3000){armed=Date.now();toast('Press Clear all again to confirm');return}try{await wipe();hist();toast('History cleared')}catch(e){toast(ae(e))}}
+async function dash(){const w=$('welcome');if(!U){w.innerHTML='';return}const H=await loadH(),nm=U.displayName||U.email.split('@')[0],st=(l,v)=>`<div class="card"><div class="meta">${l}</div><b class="gt" style="font:700 1.9rem Poppins">${v}</b></div>`;
+ w.innerHTML=`<div class="card hero"><div class="row" style="align-items:center;gap:14px;margin:0"><span class="av" style="width:58px;height:58px;font-size:1.2rem">${esc(ini(U))}</span><div style="flex:1;min-width:180px"><h2 style="margin:0;font-size:1.5rem">Welcome, ${esc(nm)}!</h2><div class="meta">${esc(U.email)}</div></div><button class="pri" onclick="go('analyse');$('f1').click()">Upload a resume</button><button onclick="go('profile')">Profile settings</button><button onclick="logout()">Log out</button></div></div>
+ <div class="g4">${st('Total analyses',H.length)}${st('Latest ATS estimate',H.length?H[0].ats+'%':'–')}${st('Highest match',H.length?Math.max(...H.map(h=>h.match))+'%':'–')}${st('Latest match',H.length?H[0].match+'%':'–')}</div>
+ <div class="g2"><div class="card"><h2>Match score trend</h2>${H.length?`<div style="display:flex;align-items:flex-end;gap:8px;height:150px">${H.slice(0,10).reverse().map(h=>`<div style="flex:1;text-align:center" title="${esc(h.title)}: ${h.match}%"><div style="height:${h.match*1.2}px;border-radius:8px 8px 0 0;background:linear-gradient(180deg,#ec4899,#8b5cf6,#3b82f6)"></div><span class="meta">${h.match}</span></div>`).join('')}</div>`:'<p class="meta">Run your first analysis to see your trend.</p>'}</div>
+ <div class="card"><h2>Recent analyses</h2>${H.slice(0,5).map(h=>`<div class="it"><b>${esc(h.title)}</b>${h.company?' at '+esc(h.company):''}<span class="meta" style="float:right">${h.match}% match, ${h.ats}% ATS</span></div>`).join('')||'<p class="meta">Nothing yet.</p>'}<button onclick="go('history')" style="margin-top:10px">View all history</button></div></div>`}
+async function prof(){if(!U)return;$('pe').textContent=U.email;try{const d=(await uref().get()).data()||{};$('pn').value=d.name||U.displayName||'';$('pp').value=d.phone||'';$('pc').textContent=d.createdAt&&d.createdAt.toDate?d.createdAt.toDate().toLocaleDateString():'–'}catch(e){toast(ae(e))}}
+async function saveProf(){const n=$('pn').value.trim(),p=$('pp').value.replace(/[\s-]/g,'');if(n.length<2)return msg('pmsg','Enter your full name.');if(p&&!/^\+\d{7,15}$/.test(p))return msg('pmsg','Enter the phone with country code, e.g. +919876543210.');
+ try{await uref().set({uid:U.uid,name:n,email:U.email,phone:p},{merge:true});await U.updateProfile({displayName:n});msg('pmsg','Profile saved.',1);uchip()}catch(e){msg('pmsg',ae(e))}}
+async function delAcc(){if($('pdel').value!=='DELETE')return msg('dmsg','Type DELETE to confirm.');try{await wipe();await uref().delete();await U.delete();U=null;toast('Account deleted');go('home')}catch(e){msg('dmsg',ae(e))}}
+document.querySelector('nav .logo').onclick=()=>go('home');
+theme(ls.get('tf_light',false));if(ls.get('tf_mini',false)){$('smini').checked=true;document.body.classList.add('mini')}authInit();
+</script></body></html>
